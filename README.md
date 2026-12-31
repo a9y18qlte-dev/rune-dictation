@@ -12,6 +12,22 @@ OpenCode (Rune) Desktop  ──(botón mic / atajo)──►  rune-dictation  �
 
 ---
 
+## Qué es propio y qué es de terceros
+
+**Este repo contiene una sola cosa creada acá: `rune-dictation`**, el puente local (~400 líneas de Python) que implementa la API de captura de Hex para que Rune Desktop lo use. El script también **orquesta** la instalación y configuración del resto, pero **no escribí ni mantengo esas herramientas**:
+
+| Herramienta | Autor | Qué hace este script con ella |
+| --- | --- | --- |
+| OpenCode (Rune) Desktop | [`anomalyco/opencode-rune`](https://github.com/anomalyco/opencode-rune) | Descarga y verifica el release oficial si no está instalado |
+| Plugin TUI + sidecar Rust | [`alexpozdnyakof/opencode-voicer`](https://github.com/alexpozdnyakof/opencode-voicer) | Instala el plugin y ejecuta el binario precompilado del sidecar |
+| tinyasr + Silero VAD | [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr), [`snakers4/silero-vad`](https://github.com/snakers4/silero-vad) | Descarga y verifica los modelos |
+| Contrato `/dictations` | [`anomalyco/hex`](https://github.com/anomalyco/hex) + `crates/hex-client` | Es la interfaz que implementa el puente |
+| Hex (app completa) | `anomalyco` | La **desinstala** si estaba, porque el puente la reemplaza |
+
+La licencia MIT de este repo cubre **solo el código del puente**; cada dependencia ajena conserva su licencia original (el sidecar y los modelos tinyasr son GPL-3.0-or-later y corren como proceso separado).
+
+---
+
 ## La idea (y por qué existe)
 
 OpenCode (Rune) Desktop **ya trae un botón de micrófono** en el compositor de mensajes, pero no hace el reconocimiento por sí mismo: busca en la máquina un **servicio local de captura con la API de Hex** (la app de dictado de Anomaly). Si no encuentra ese servicio, el botón no se activa.
@@ -89,7 +105,7 @@ y descarga el modelo de memoria tras 5 minutos sin grabar, para no consumir RAM 
 
 ---
 
-## Instalación (un comando, un solo script)
+## Instalación (un comando: el script instala y configura lo ajeno)
 
 Requisitos: Linux x86_64 con AVX2, Python 3, `curl`, `tar`, `zstd` y un micrófono. **No necesita `sudo`, ni compilar Rust, ni instalar nada a mano.**
 
@@ -97,7 +113,7 @@ Requisitos: Linux x86_64 con AVX2, Python 3, `curl`, `tar`, `zstd` y un micrófo
 curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/main/install.sh | sh
 ```
 
-`install.sh` es solo un lanzador de ~20 líneas: descarga **un único script**, `rune-dictation`, y le pasa `--install`. **El script lo hace todo:**
+`install.sh` es solo un lanzador de ~20 líneas: descarga **un único script**, `rune-dictation`, y le pasa `--install`. **El script se encarga de todo el setup (instalando y configurando herramientas ajenas):**
 
 1. **Desinstala Hex completo** si estaba instalado (usa su uninstaller oficial), porque este puente lo reemplaza y pesa ~40 MB en vez de 151 MB + modelos grandes.
 2. **Instala OpenCode (Rune) Desktop `0.0.0-dev-611`** si no está: descarga el `.tar.zst` oficial verificando SHA-256, extrae en `~/.local/opt/`, crea el enlace `~/.local/bin/opencode-rune`, el `.desktop` y los iconos.
