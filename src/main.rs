@@ -346,9 +346,13 @@ fn do_start(cfg: &Cfg) -> Result<(), String> {
     // Si quedó un endpoint de una corrida anterior muerta, lo limpiamos.
     let _ = fs::remove_file(&cfg.endpoint);
     fs::create_dir_all(&cfg.state).map_err(|e| e.to_string())?;
-    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Si ya nos copiamos a ~/.local/bin, arrancamos desde ahí (y no desde un /tmp efímero).
+    let me_s = if cfg.bin.is_file() {
+        cfg.bin.to_string_lossy().to_string()
+    } else {
+        std::env::current_exe().map_err(|e| e.to_string())?.to_string_lossy().to_string()
+    };
     let log = OpenOptions::new().create(true).append(true).open(&cfg.log).map_err(|e| e.to_string())?;
-    let me_s = me.to_string_lossy().to_string();
     if Command::new("setsid").arg(&me_s).arg("--run")
         .stdin(Stdio::null()).stdout(log.try_clone().map_err(|e| e.to_string())?)
         .stderr(log).spawn().is_err()

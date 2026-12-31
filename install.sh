@@ -6,8 +6,8 @@ set -eu
 
 RELEASE="https://github.com/a9y18qlte-dev/rune-dictation/releases/download/v0.3.0"
 ASSET="rune-dictation"
-SHA="304d047767c05de85b59847843e530158d7946712163ba6e9489f53146447880"
-SIZE=526280
+SHA="128c1d208a2fcf23c35c5ae4f67c22ecccb01e980125f5c26322ca0ab7d77813"
+SIZE=526248
 BIN_DIR="${RUNE_DICTATION_BIN_DIR:-$HOME/.local/bin}"
 BIN="$BIN_DIR/rune-dictation"
 TMP="$(mktemp /tmp/opencode/rune-dictation.XXXXXX)"
