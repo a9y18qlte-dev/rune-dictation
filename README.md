@@ -2,7 +2,7 @@
 
 **Dictado de voz local y muy ligero para el botón de micrófono de OpenCode (Rune) Desktop, escrito en Rust sin dependencias externas.**
 
-**494 KB de binario · ~3 MB de RAM en reposo · ~39 MB en disco total · sin ventana · sin nube · sin API keys · sin `sudo`.**
+**495 KB de binario · ~3 MB de RAM en reposo · ~39 MB en disco total · sin ventana · sin nube · sin API keys · sin `sudo`.**
 
 ```
 OpenCode (Rune) Desktop  ──(botón mic / atajo)──►  rune-dictation (Rust)  ──(JSON-lines)──►  sidecar Rust (tinyasr)
@@ -34,7 +34,7 @@ OpenCode (Rune) Desktop **ya trae un botón de micrófono** en el compositor de 
 
 La opción oficial es instalar [Hex](https://github.com/anomalyco/hex) completo: **151 MB** + modelos grandes, ventana, bandeja, historial, juntas, anotaciones... para dictar una frase con 6 GB de RAM es matar mosquitos con un cañón.
 
-La idea fue **hablar exactamente el mismo contrato local** con un servicio diminuto apoyado en **tinyasr** (Rust, 36 MB de modelo, ~50 MB de RAM al dictar) que ya venía con `opencode-voicer`. Rune Desktop cree que habla con Hex; en realidad habla con un binario Rust de 494 KB.
+La idea fue **hablar exactamente el mismo contrato local** con un servicio diminuto apoyado en **tinyasr** (Rust, 36 MB de modelo, ~50 MB de RAM al dictar) que ya venía con `opencode-voicer`. Rune Desktop cree que habla con Hex; en realidad habla con un binario Rust de 495 KB.
 
 ### Cómo se encontró la pieza
 
@@ -51,7 +51,7 @@ La primera versión del puente era Python (~28 KB de script, 21 MB de RAM solo p
 
 | | Python 3 | Rust (esta versión) |
 | --- | --- | --- |
-| Tamaño del puente | 28 KB + intérprete | **494 KB**, binario único |
+| Tamaño del puente | 28 KB + intérprete | **495 KB**, binario único |
 | RAM del puente en reposo | ~21 MB | **~2,9 MB** |
 | RAM total con sidecar en reposo | ~71 MB | **~6,4 MB** |
 | RAM al dictar (modelo cargado) | ~100 MB | **~55 MB** |
@@ -101,10 +101,10 @@ Las rutas `/dictations/{id}/*` exigen además `x-hex-dictation-token` para que o
 Requisitos: Linux x86_64 con AVX2, `curl`, `tar`, `zstd` y un micrófono. **No necesita `sudo` ni compilar nada** (aunque si el release no descarga, `install.sh` compila desde fuente con `cargo --release -j 2`).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/v0.4.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/v0.4.1/install.sh | sh
 ```
 
-`install.sh` descarga el binario Rust `v0.4.0` verificando SHA-256 y tamaño, y le pasa `--install`. **El binario lo hace todo:**
+`install.sh` descarga el binario Rust `v0.4.1` verificando SHA-256 y tamaño, y le pasa `--install`. **El binario lo hace todo:**
 
 1. **Desinstala Hex completo** si estaba instalado (usa su uninstaller oficial).
 2. **Instala OpenCode (Rune) Desktop `0.0.0-dev-611`** si falta, verificando SHA-256 del `.tar.zst`.
@@ -124,7 +124,7 @@ Para quien quiera revisar el código antes de confiar en el binario:
 cargo fmt --check
 cargo clippy --release --all-targets -- -D warnings
 cargo test --release          # 8 tests unitarios
-cargo build --release -j 2    # LTO completo, strip, panic=abort → 494 KB
+cargo build --release -j 2    # LTO completo, strip, panic=abort → 495 KB
 ```
 
 `.github/workflows/ci.yml` corre todo eso en cada push/PR y además falla si el binario supera 600 KB. Cada release publica el binario con su SHA-256 verificado por `install.sh`.
@@ -152,7 +152,7 @@ rune-dictation             # primer plano, para depurar (~/.local/state/rune-dic
 
 ### Configuración
 
-Variables de entorno (o editá las constantes arriba de `src/main.rs`): `RUNE_DICTATION_LANGUAGE`, `RUNE_DICTATION_CACHE`, `RUNE_DICTATION_ASR`, `RUNE_DICTATION_VAD`, `RUNE_DICTATION_SIDECAR`, `RUNE_DICTATION_STATE`, `RUNE_DICTATION_ENDPOINT`, `RUNE_DICTATION_BIN_DIR`.
+Variables de entorno (o editá las constantes arriba de `src/main.rs`): `RUNE_DICTATION_LANGUAGE`, `RUNE_DICTATION_IDLE_S` (segundos sin grabar antes de soltar el modelo de ~60 MB; default `60`), `RUNE_DICTATION_CACHE`, `RUNE_DICTATION_ASR`, `RUNE_DICTATION_VAD`, `RUNE_DICTATION_SIDECAR`, `RUNE_DICTATION_STATE`, `RUNE_DICTATION_ENDPOINT`, `RUNE_DICTATION_BIN_DIR`.
 
 ---
 

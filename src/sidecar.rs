@@ -134,12 +134,19 @@ impl Sidecar {
             inner,
             _child: Mutex::new(child),
         };
+        // Cuántos segundos sin grabar antes de soltar el modelo (~60 MB).
+        // 60 s por defecto; configurable con RUNE_DICTATION_IDLE_S.
+        let idle_s: u64 = std::env::var("RUNE_DICTATION_IDLE_S")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(60);
         sc.request(
             &format!(
-                "{{\"cmd\":\"load\",\"asr_path\":{},\"vad_path\":{},\"language\":{},\"idle_s\":300}}",
+                "{{\"cmd\":\"load\",\"asr_path\":{},\"vad_path\":{},\"language\":{},\"idle_s\":{}}}",
                 escape(&cfg.asr.to_string_lossy()),
                 escape(&cfg.vad.to_string_lossy()),
-                escape(&cfg.language)
+                escape(&cfg.language),
+                idle_s
             ),
             "loaded",
             Duration::from_secs(60),

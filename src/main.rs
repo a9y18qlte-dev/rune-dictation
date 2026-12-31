@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-const VERSION: &str = "0.4.0";
+const VERSION: &str = "0.4.1";
 const THREAD_STACK: usize = 128 * 1024; // 128 KB por hilo en vez del default de 2 MB
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
