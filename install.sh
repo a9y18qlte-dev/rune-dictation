@@ -5,7 +5,7 @@
 set -eu
 
 RELEASE="https://github.com/a9y18qlte-dev/rune-dictation/releases/download/v0.3.0"
-ASSET="rune-dictation-linux-x64"
+ASSET="rune-dictation"
 SHA="304d047767c05de85b59847843e530158d7946712163ba6e9489f53146447880"
 SIZE=526280
 BIN_DIR="${RUNE_DICTATION_BIN_DIR:-$HOME/.local/bin}"
