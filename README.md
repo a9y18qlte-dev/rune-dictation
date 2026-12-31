@@ -1,22 +1,22 @@
 # rune-dictation
 
-**Dictado de voz local y muy ligero para el botón de micrófono de OpenCode (Rune) Desktop.**
+**Dictado de voz local y muy ligero para el botón de micrófono de OpenCode (Rune) Desktop, escrito en Rust sin dependencias externas.**
 
-~39 MB en disco · ~71 MB de RAM · sin ventana · sin servicios en la nube · sin API keys · sin `sudo`.
+**514 KB de binario · ~3 MB de RAM en reposo · ~39 MB en disco total · sin ventana · sin nube · sin API keys · sin `sudo`.**
 
 ```
-OpenCode (Rune) Desktop  ──(botón mic / atajo)──►  rune-dictation  ──(JSON-lines)──►  sidecar Rust (tinyasr)
-        │                                            │                                     │
-        └── lee ~/.local/share/hex/local-api.json ◄──┘                            micrófono + modelo local
+OpenCode (Rune) Desktop  ──(botón mic / atajo)──►  rune-dictation (Rust)  ──(JSON-lines)──►  sidecar Rust (tinyasr)
+        │                                            │                                          │
+        └── lee ~/.local/share/hex/local-api.json ◄──┘                             micrófono + modelo local
 ```
 
 ---
 
 ## Qué es propio y qué es de terceros
 
-**Este repo contiene una sola cosa creada acá: `rune-dictation`**, el puente local (~400 líneas de Python) que implementa la API de captura de Hex para que Rune Desktop lo use. El script también **orquesta** la instalación y configuración del resto, pero **no escribí ni mantengo esas herramientas**:
+**Lo único creado acá es el puente** (`src/main.rs`, `src/sidecar.rs`, `src/json_util.rs` en Rust; `rune-dictation.py` queda solo como referencia de la versión anterior y **no se instala**). El binario también **orquesta** la instalación y configuración del resto, pero **no escribí ni mantengo esas herramientas**:
 
-| Herramienta | Autor | Qué hace este script con ella |
+| Herramienta | Autor | Qué hace este binario con ella |
 | --- | --- | --- |
 | OpenCode (Rune) Desktop | [`anomalyco/opencode-rune`](https://github.com/anomalyco/opencode-rune) | Descarga y verifica el release oficial si no está instalado |
 | Plugin TUI + sidecar Rust | [`alexpozdnyakof/opencode-voicer`](https://github.com/alexpozdnyakof/opencode-voicer) | Instala el plugin y ejecuta el binario precompilado del sidecar |
@@ -30,54 +30,52 @@ La licencia MIT de este repo cubre **solo el código del puente**; cada dependen
 
 ## La idea (y por qué existe)
 
-OpenCode (Rune) Desktop **ya trae un botón de micrófono** en el compositor de mensajes, pero no hace el reconocimiento por sí mismo: busca en la máquina un **servicio local de captura con la API de Hex** (la app de dictado de Anomaly). Si no encuentra ese servicio, el botón no se activa.
+OpenCode (Rune) Desktop **ya trae un botón de micrófono** en el compositor de mensajes, pero no hace el reconocimiento por sí mismo: busca en la máquina un **servicio local de captura con la API de Hex** (la app de dictado de Anomaly). Si no lo encuentra, el botón no se activa.
 
-La opción oficial es instalar [Hex](https://github.com/anomalyco/hex) completo. El problema: es una aplicación de **151 MB** que además descarga modelos grandes, abre ventana, bandeja, historial, juntas, anotaciones... para alguien con 6 GB de RAM y ganas de dictar una frase en el chat, es matar mosquitos con un cañón.
+La opción oficial es instalar [Hex](https://github.com/anomalyco/hex) completo: **151 MB** + modelos grandes, ventana, bandeja, historial, juntas, anotaciones... para dictar una frase con 6 GB de RAM es matar mosquitos con un cañón.
 
-La idea fue **engañarle limpiamente a Rune Desktop**: escribir un servicio mínimo que hable exactamente el mismo contrato HTTP local que espera el botón de micrófono, pero apoyado en el motor de reconocimiento **tinyasr** (Rust, 36 MB de modelo, ~50 MB de RAM) que ya venía con el plugin de voz para la TUI `opencode-voicer`.
-
-Rune Desktop cree que habla con Hex; en realidad habla con un solo script Python y un binario Rust de 1,5 MB. **Y ese mismo script instala todo el ecosistema**: quita Hex, deja Rune Desktop, el plugin de la TUI, descarga y verifica los modelos y arranca el servicio.
+La idea fue **hablar exactamente el mismo contrato local** con un servicio diminuto apoyado en **tinyasr** (Rust, 36 MB de modelo, ~50 MB de RAM al dictar) que ya venía con `opencode-voicer`. Rune Desktop cree que habla con Hex; en realidad habla con un binario Rust de 514 KB.
 
 ### Cómo se encontró la pieza
 
-1. **Mirar el binario instalado**, no adivinar: `strings` sobre `opencode-rune` mostró `features/dictation/src/lib.rs`, `apps/desktop/src/session/composer/dictation.rs`, `/dictations/` y `applications/anomaly.hex.desktop`. Eso reveló que el dictado de Rune pasa por Hex.
-2. **Leer el código del cliente** en `anomalyco/opencode-rune`, crate `crates/hex-client`:
-   - `lib.rs` define la API de captura (`/capabilities`, `/dictations`, `/heartbeat`, `/partials`, `/finish`, `/cancel`).
-   - `discovery(support)` devuelve el archivo `local-api.json` (o `SEER_HEX`), con `{"port": ..., "token": ...}`.
-   - `installed.rs` muestra cómo detectar la instalación en Linux.
-3. **Descartar alternativas**:
-   - `timoncool/opencode-voice-input` habla esa misma API pero solo tiene binario para **Windows**.
-   - `furqanahmadrao/dictator` aparecía en búsquedas pero el repo ya **no existe** (404).
-   - `opencode-voice` / `opencode-voicer` funcionan muy bien en la **TUI**, pero no activan el botón nativo del Desktop.
-4. **Reutilizar lo ya instalado**: `alexpozdnyakof/opencode-voicer` trae un sidecar en Rust compilado para Linux x64 y el modelo tinyasr con **español + inglés** (`en-es-it-pt.tzf`, 36 MB) verificado por SHA-256. No había que compilar nada ni descargar un modelo nuevo.
+1. **`strings` sobre `opencode-rune`** reveló `features/dictation/src/lib.rs`, `composer/dictation.rs`, `/dictations/` y `applications/anomaly.hex.desktop` → el dictado de Rune pasa por Hex.
+2. **Leer `crates/hex-client`** en `anomalyco/opencode-rune`: `lib.rs` define `/capabilities`, `/dictations`, `/heartbeat`, `/partials`, `/finish`, `/cancel`, y `discovery()` indica `~/.local/share/hex/local-api.json` con `{"port": ..., "token": ...}`.
+3. **Descartar**: `timoncool/opencode-voice-input` solo tiene binario Windows; `furqanahmadrao/dictator` ya no existe (404); `opencode-voice`/`opencode-voicer` cubren la TUI, no el botón del Desktop.
+4. **Reutilizar** el sidecar Rust precompilado y el pack `en-es-it-pt` (español + inglés) de `opencode-voicer`, verificados por SHA-256. Cero compilación pesada.
 
-### Por qué Python para el puente y Rust para el reconocimiento
+---
 
-| Capa | Elección | Por qué |
+## ¿Por qué Rust y sin crates?
+
+La primera versión del puente era Python (~28 KB de script, 21 MB de RAM solo para el intérprete). Reescribirlo en Rust con **`std` nada más** (`[dependencies]` vacío) dio:
+
+| | Python 3 | Rust (esta versión) |
 | --- | --- | --- |
-| Servidor HTTP + instalación | Python 3 (solo biblioteca estándar) | Un archivo, cero dependencias pip, ~20 MB de RAM; la carga pesada está en el audio, no en el HTTP |
-| Audio + ASR | `opencode-voicer-sidecar` (Rust + tinyasr) | Ya compilado para Linux, captura el micrófono con `cpal` y transcribe en local; descarga el modelo a los 5 min de inactividad |
-| Transporte | `127.0.0.1` efímero + token Bearer aleatorio | Nadie de la red puede activar tu micrófono; el token se escribe en `local-api.json` con permisos `0600` |
+| Tamaño del puente | 28 KB + intérprete | **514 KB**, binario único |
+| RAM del puente en reposo | ~21 MB | **~2,9 MB** |
+| RAM total con sidecar en reposo | ~71 MB | **~6,4 MB** |
+| RAM al dictar (modelo cargado) | ~100 MB | **~55 MB** |
+| Dependencias | stdlib Python | ninguna (usa `curl`, `sha256sum`, `tar`, `gzip`, `setsid` del sistema) |
+| Compilación | — | **~5,6 s** con `cargo build --release -j 2` |
 
-**Comparación con instalar Hex completo:**
+**Decisiones de diseño:**
+- **Sin `tokio`/`axum`/`reqwest`:** el servidor es un `TcpListener` con un hilo por conexión y un parser HTTP mínimo; el tráfico es localhost, una petición a la vez y cuerpos <64 KB. Meter un runtime asíncrono habría sumado megabytes y minutos de compilación para cero beneficio.
+- **Sin crate de JSON ni de SHA-256:** los mensajes son planos y de forma conocida (`json_util.rs` tiene ~120 líneas), y la verificación usa `sha256sum` del sistema. Menos superficie de error y build instantáneo.
+- **Un hilo lector + `HashMap<u64, Sender>`** (`src/sidecar.rs`): el sidecar responde con un `id` elegido por nosotros, pero también emite `partial` sin id. El lector reparte cada evento a quien lo espera y difunde los `partial` a los suscriptores SSE.
+- **Token aleatorio de `/dev/urandom`** y `local-api.json` con permisos `0600`: solo `127.0.0.1` puede activar el micrófono.
+- **`--doctor`** hace una petición real a `/capabilities` para confirmar que Rune va a encontrar el servicio.
 
-| | Hex 3.9.1 | rune-dictation |
-| --- | --- | --- |
-| Binario + modelo base | 151 MB + modelos grandes | **39 MB** total |
-| RAM en reposo | app + ventana + bandeja + motor | **~71 MB** (21 MB Python + 50 MB Rust) |
-| Ventana / bandeja / historial | sí | no |
-| Activación del mic en Rune Desktop | sí | sí (misma API) |
-| Instalación | script + paquetes extra (`wl-clipboard`, `wtype`, `openblas`) | un script, sin `sudo` |
+**TODO chiquito para vos** (en `src/main.rs`, arriba del todo): la función `default_language()` devuelve `"es"`. Cambiala a `"en"`, recompilá con `cargo build --release -j 2` y probá. *Pista:* `RUNE_DICTATION_LANGUAGE` la pisa sin recompilar, así que si la tenés seteada no vas a notar el cambio 😉
 
 ---
 
 ## Arquitectura y protocolo
 
-Al arrancar, el servicio abre un puerto efímero en `127.0.0.1`, genera un token con `secrets.token_urlsafe(32)` y escribe atómicamente:
+Al arrancar, el binario abre un puerto efímero en `127.0.0.1`, genera un token con `/dev/urandom` y escribe atómicamente:
 
 ```json
 // ~/.local/share/hex/local-api.json  (0600)
-{"port": 34291, "token": "...", "apiVersion": "2"}
+{"port": 36055, "token": "...", "apiVersion": "2"}
 ```
 
 Rune Desktop lee ese archivo y usa los endpoints (todos con `Authorization: Bearer <token>`):
@@ -93,90 +91,64 @@ Rune Desktop lee ese archivo y usa los endpoints (todos con `Authorization: Bear
 
 Las rutas `/dictations/{id}/*` exigen además `x-hex-dictation-token` para que otra app local no pueda cerrar la grabación ajena.
 
-**Detalle importante del modo `stream: true`:** con ese modo el sidecar emite `partial` por cada frase terminada y el evento `transcript` de `stop` devuelve **solo lo dicho después del último partial**. Por eso `finish` concatena `partials + transcript`; si no, se perdería la primera parte de frases largas.
-
-El sidecar recibe al arrancar:
-
-```json
-{"cmd": "load", "asr_path": ".../en-es-it-pt.tzf", "vad_path": ".../silero_vad.onnx", "language": "es", "idle_s": 300}
-```
-
-y descarga el modelo de memoria tras 5 minutos sin grabar, para no consumir RAM de más.
+**Detalle importante del modo `stream: true`:** el sidecar emite `partial` por cada frase terminada y el `transcript` de `stop` devuelve **solo lo dicho después del último partial**. Por eso `finish` concatena `partials + transcript`.
 
 ---
 
-## Instalación (un comando: el script instala y configura lo ajeno)
+## Instalación (un comando)
 
-Requisitos: Linux x86_64 con AVX2, Python 3, `curl`, `tar`, `zstd` y un micrófono. **No necesita `sudo`, ni compilar Rust, ni instalar nada a mano.**
+Requisitos: Linux x86_64 con AVX2, `curl`, `tar`, `zstd` y un micrófono. **No necesita `sudo` ni compilar nada** (aunque si el release no descarga, `install.sh` compila desde fuente con `cargo --release -j 2`).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/main/install.sh | sh
 ```
 
-`install.sh` es solo un lanzador de ~20 líneas: descarga **un único script**, `rune-dictation`, y le pasa `--install`. **El script se encarga de todo el setup (instalando y configurando herramientas ajenas):**
+`install.sh` descarga el binario Rust `v0.3.0` verificando SHA-256 y tamaño, y le pasa `--install`. **El binario lo hace todo:**
 
-1. **Desinstala Hex completo** si estaba instalado (usa su uninstaller oficial), porque este puente lo reemplaza y pesa ~40 MB en vez de 151 MB + modelos grandes.
-2. **Instala OpenCode (Rune) Desktop `0.0.0-dev-611`** si no está: descarga el `.tar.zst` oficial verificando SHA-256, extrae en `~/.local/opt/`, crea el enlace `~/.local/bin/opencode-rune`, el `.desktop` y los iconos.
-3. **Instala el plugin de voz para la TUI** (`opencode-voicer`) y configura `~/.config/opencode/cli.json` con `"language": "es"`, conservando cualquier otro plugin que ya tengas.
-4. **Se copia a `~/.local/bin/rune-dictation`** y descarga/verifica por tamaño + SHA-256 el sidecar Rust `v0.2.0`, `en-es-it-pt.tzf` y `silero_vad.onnx` (con mirror de respaldo). Nada se ejecuta sin coincidir el checksum.
-5. **Crea el autostart** `~/.config/autostart/rune-dictation.desktop` y **arranca el servicio**, dejando `~/.local/share/hex/local-api.json` listo.
+1. **Desinstala Hex completo** si estaba instalado (usa su uninstaller oficial).
+2. **Instala OpenCode (Rune) Desktop `0.0.0-dev-611`** si falta, verificando SHA-256 del `.tar.zst`.
+3. **Instala el plugin de la TUI** (`opencode-voicer`) y deja `~/.config/opencode/cli.json` con `"language": "es"`, conservando otros plugins.
+4. **Descarga y verifica** el sidecar Rust `v0.2.0`, `en-es-it-pt.tzf` y `silero_vad.onnx` (con mirror de respaldo).
+5. **Se copia a `~/.local/bin/rune-dictation`**, crea el autostart y **arranca**, dejando `local-api.json` listo.
 
-A partir de ahí, en cada login el autostart llama a `rune-dictation --start`, que solo comprueba que los archivos existan y levanta el servicio en ~1 s (sin red si ya está todo descargado).
+En cada login, el autostart llama a `rune-dictation --start`: solo verifica que los archivos existan y levanta el servicio en ~1 s.
 
 Después **abrí o reiniciá OpenCode (Rune) Desktop** y usá el botón de micrófono del compositor. En la TUI, `/voice` también funciona.
+
+### Compilar a mano
+
+```sh
+cargo build --release -j 2       # -j 2 para no agotar 6 GB de RAM
+cp target/release/rune-dictation ~/.local/bin/rune-dictation
+rune-dictation --install
+```
 
 ### Comandos
 
 ```sh
-rune-dictation --install   # el setup completo (idempotente)
-rune-dictation --start     # asegura motor + arranca en segundo plano (lo usa el autostart)
+rune-dictation --install   # setup completo (idempotente)
+rune-dictation --start     # asegura motor + arranca en segundo plano (autostart)
 rune-dictation --status    # dice si está corriendo y el PID
 rune-dictation --doctor    # revisa binarios, modelos, autostart, endpoint y API
-rune-dictation --stop      # detiene, borra el endpoint y cierra el sidecar
-rune-dictation --uninstall # desinstala todo (agregá --purge para borrar modelos)
+rune-dictation --stop      # detiene el puente y su sidecar, borra el endpoint
+rune-dictation --uninstall          # desinstala (conserva modelos)
+rune-dictation --uninstall --purge  # también borra modelos y sidecar
 rune-dictation             # primer plano, para depurar (~/.local/state/rune-dictation/rune-dictation.log)
 ```
 
 ### Configuración
 
-Editá `LANGUAGE` en `~/.local/bin/rune-dictation` o pasá la variable de entorno:
-
-```sh
-RUNE_DICTATION_LANGUAGE=en rune-dictation --start
-```
-
-El pack `en-es-it-pt` reconoce **español, inglés, italiano y portugués**. Si querés otro idioma, cambiá también `RUNE_DICTATION_ASR` al `.tzf` correspondiente del catálogo de tinyasr. Otras variables: `RUNE_DICTATION_CACHE`, `RUNE_DICTATION_SIDECAR`, `RUNE_DICTATION_VAD`, `RUNE_DICTATION_STATE`, `RUNE_DICTATION_ENDPOINT`, `RUNE_DICTATION_BIN_DIR`.
-
-### Verificación manual de la API
-
-```sh
-python3 - <<'PY'
-import json, pathlib, urllib.request
-ep = json.loads(pathlib.Path.home().joinpath(".local/share/hex/local-api.json").read_text())
-req = urllib.request.Request(f"http://127.0.0.1:{ep['port']}/capabilities",
-                             headers={"Authorization": f"Bearer {ep['token']}"})
-print(json.load(urllib.request.urlopen(req)))
-PY
-```
-
-Debe devolver `{"serviceCapture": true, "dictationPartials": true, "apiVersion": "2"}`.
-
-### Desinstalación
-
-```sh
-rune-dictation --uninstall             # o: sh install.sh uninstall
-rune-dictation --uninstall --purge     # también borra los 39 MB de modelos y sidecar
-```
+Variables de entorno (o editá las constantes arriba de `src/main.rs`): `RUNE_DICTATION_LANGUAGE`, `RUNE_DICTATION_CACHE`, `RUNE_DICTATION_ASR`, `RUNE_DICTATION_VAD`, `RUNE_DICTATION_SIDECAR`, `RUNE_DICTATION_STATE`, `RUNE_DICTATION_ENDPOINT`, `RUNE_DICTATION_BIN_DIR`.
 
 ---
 
 ## Limitaciones conocidas
 
 - Solo **Linux x86_64** (el sidecar precompilado es para esa arquitectura).
-- El texto va al **compositor de Rune Desktop**; el pegado en la ventana lo hace la propia app con sus permisos de Wayland/X11, así que este proyecto no necesita `wl-clipboard` ni `wtype`.
+- Sin manejador de señales en Rust puro: si el proceso recibe `SIGTERM` directo (no vía `--stop`), `local-api.json` puede quedar stale; `--start` y `--doctor` lo detectan y limpian.
+- El texto va al **compositor de Rune Desktop**; el pegado lo hace la propia app con sus permisos de Wayland/X11, así que no hacen falta `wl-clipboard` ni `wtype`.
 - Un solo dictado a la vez (comparte el micrófono del sidecar, igual que Hex).
-- Sin corrección gramatical ni reescritura con LLM: sale tal como lo entiende tinyasr (~5,2 % de error en español según FLEURS).
-- No reemplaza al plugin de la TUI; lo **instala y configura** como parte del setup: uno para el Desktop, otro para la terminal.
+- Sin corrección gramatical ni reescritura con LLM (~5,2 % de error en español según FLEURS).
 
 ## Créditos y licencias
 
@@ -184,6 +156,6 @@ rune-dictation --uninstall --purge     # también borra los 39 MB de modelos y s
 - Sidecar Rust y binarios precompilados: [`alexpozdnyakof/opencode-voicer`](https://github.com/alexpozdnyakof/opencode-voicer).
 - Motor de reconocimiento y modelos: [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr) (GPL-3.0-or-later) y Silero VAD.
 
-El código de este repositorio está bajo **MIT** (`LICENSE`). Las dependencias de terceros conservan sus propias licencias: el sidecar y los modelos tinyasr son GPL-3.0-or-later y se ejecutan como proceso separado.
+El código de este repositorio está bajo **MIT** (`LICENSE`); las dependencias ajenas conservan su licencia original.
 
 Hecho por **a9y18qlte-dev** · 31-dic-2026.
