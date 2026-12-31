@@ -100,7 +100,7 @@ Las rutas `/dictations/{id}/*` exigen además `x-hex-dictation-token` para que o
 Requisitos: Linux x86_64 con AVX2, `curl`, `tar`, `zstd` y un micrófono. **No necesita `sudo` ni compilar nada** (aunque si el release no descarga, `install.sh` compila desde fuente con `cargo --release -j 2`).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/v0.3.0/install.sh | sh
 ```
 
 `install.sh` descarga el binario Rust `v0.3.0` verificando SHA-256 y tamaño, y le pasa `--install`. **El binario lo hace todo:**

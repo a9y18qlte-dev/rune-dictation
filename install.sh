@@ -1,6 +1,6 @@
 #!/bin/sh
 # Lanzador: descarga el binario Rust verificado y delega TODO en él (--install).
-#   curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/v0.3.0/install.sh | sh
 #   sh install.sh uninstall
 set -eu
 
