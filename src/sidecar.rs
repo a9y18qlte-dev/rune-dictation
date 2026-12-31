@@ -73,50 +73,67 @@ impl Sidecar {
         }));
 
         let shared = inner.clone();
-        std::thread::spawn(move || {
-            let mut ready_sent = false;
-            for line in BufReader::new(stdout).lines().flatten() {
-                let kind = field_str(&line, "event").unwrap_or_default();
-                let id = field_u64(&line, "id");
-                if kind == "ready" {
-                    if !ready_sent {
-                        let _ = ready_tx.send(());
-                        ready_sent = true;
+        let _ = std::thread::Builder::new()
+            .name("sidecar-reader".into())
+            .stack_size(crate::THREAD_STACK)
+            .spawn(move || {
+                let mut ready_sent = false;
+                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    let kind = field_str(&line, "event").unwrap_or_default();
+                    let id = field_u64(&line, "id");
+                    if kind == "ready" {
+                        if !ready_sent {
+                            let _ = ready_tx.send(());
+                            ready_sent = true;
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                let ev = match kind.as_str() {
-                    "loaded" => Event::Loaded,
-                    "recording" => Event::Recording,
-                    "partial" => Event::Partial(field_str(&line, "text").unwrap_or_default()),
-                    "transcript" => Event::Transcript(field_str(&line, "text").unwrap_or_default()),
-                    "cancelled" => Event::Cancelled,
-                    "error" => Event::Error(field_str(&line, "message").unwrap_or_else(|| "error del sidecar".into())),
-                    _ => Event::Other,
-                };
-                let mut guard = shared.lock().unwrap();
-                if let Event::Partial(text) = &ev {
-                    if !text.is_empty() {
-                        guard.partials.push(text.clone());
-                        let joined: String = guard.partials.join("");
-                        // SSE: el cliente espera `data: {"stable": "...", "tentative": ""}`.
-                        let payload = format!("data: {{\"stable\":{},\"tentative\":\"\"}}\n\n", escape(&joined));
-                        guard.listeners.retain(|tx| tx.send(payload.clone()).is_ok());
+                    let ev = match kind.as_str() {
+                        "loaded" => Event::Loaded,
+                        "recording" => Event::Recording,
+                        "partial" => Event::Partial(field_str(&line, "text").unwrap_or_default()),
+                        "transcript" => {
+                            Event::Transcript(field_str(&line, "text").unwrap_or_default())
+                        }
+                        "cancelled" => Event::Cancelled,
+                        "error" => Event::Error(
+                            field_str(&line, "message")
+                                .unwrap_or_else(|| "error del sidecar".into()),
+                        ),
+                        _ => Event::Other,
+                    };
+                    let mut guard = shared.lock().unwrap();
+                    if let Event::Partial(text) = &ev {
+                        if !text.is_empty() {
+                            guard.partials.push(text.clone());
+                            let joined: String = guard.partials.join("");
+                            // SSE: el cliente espera `data: {"stable": "...", "tentative": ""}`.
+                            let payload = format!(
+                                "data: {{\"stable\":{},\"tentative\":\"\"}}\n\n",
+                                escape(&joined)
+                            );
+                            guard
+                                .listeners
+                                .retain(|tx| tx.send(payload.clone()).is_ok());
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                if let Some(rid) = id {
-                    if let Some(waiter) = guard.waiters.remove(&rid) {
-                        let _ = waiter.send(ev);
+                    if let Some(rid) = id {
+                        if let Some(waiter) = guard.waiters.remove(&rid) {
+                            let _ = waiter.send(ev);
+                        }
                     }
                 }
-            }
-        });
+            });
 
-        ready_rx.recv_timeout(Duration::from_secs(20))
+        ready_rx
+            .recv_timeout(Duration::from_secs(20))
             .map_err(|_| "el sidecar no respondió 'ready'".to_string())?;
 
-        let sc = Self { inner, _child: Mutex::new(child) };
+        let sc = Self {
+            inner,
+            _child: Mutex::new(child),
+        };
         sc.request(
             &format!(
                 "{{\"cmd\":\"load\",\"asr_path\":{},\"vad_path\":{},\"language\":{},\"idle_s\":300}}",
@@ -150,8 +167,12 @@ impl Sidecar {
         }
         let ev = match rx.recv_timeout(timeout) {
             Ok(e) => e,
-            Err(RecvTimeoutError::Timeout) => return Err(format!("sin respuesta del sidecar ({expect})")),
-            Err(RecvTimeoutError::Disconnected) => return Err("se cerró el canal del sidecar".into()),
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(format!("sin respuesta del sidecar ({expect})"))
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err("se cerró el canal del sidecar".into())
+            }
         };
         match ev {
             Event::Error(msg) => Err(msg),
@@ -161,12 +182,17 @@ impl Sidecar {
 
     pub fn start(&self) -> Result<(), String> {
         self.clear_partials();
-        self.request("{\"cmd\":\"start\",\"stream\":true}", "recording", Duration::from_secs(30))?;
+        self.request(
+            "{\"cmd\":\"start\",\"stream\":true}",
+            "recording",
+            Duration::from_secs(30),
+        )?;
         Ok(())
     }
 
     pub fn stop(&self) -> String {
-        let tail = match self.request("{\"cmd\":\"stop\"}", "transcript", Duration::from_secs(130)) {
+        let tail = match self.request("{\"cmd\":\"stop\"}", "transcript", Duration::from_secs(130))
+        {
             Ok(Event::Transcript(t)) => t,
             _ => String::new(),
         };
@@ -194,7 +220,11 @@ impl Sidecar {
     }
 
     pub fn add_listener(&self, tx: Sender<String>) {
-        self.inner.lock().unwrap().listeners.push(tx);
+        let mut g = self.inner.lock().unwrap();
+        // Los suscriptores SSE que ya cerraron se descartan con un mensaje vacío
+        // (el handler no lo escribe), así la lista no crece sin límite.
+        g.listeners.retain(|old| old.send(String::new()).is_ok());
+        g.listeners.push(tx);
     }
 }
 
@@ -216,7 +246,13 @@ struct State {
 
 impl Service {
     pub fn new(sc: Sidecar) -> Self {
-        Self { sc: Arc::new(sc), state: Mutex::new(State { active: None, next_id: 1 }) }
+        Self {
+            sc: Arc::new(sc),
+            state: Mutex::new(State {
+                active: None,
+                next_id: 1,
+            }),
+        }
     }
 
     pub fn sidecar(&self) -> Arc<Sidecar> {
@@ -227,7 +263,9 @@ impl Service {
     fn expire_if_stale(&self) {
         let stale = {
             let g = self.state.lock().unwrap();
-            g.active.as_ref().is_some_and(|c| c.last.elapsed() > Duration::from_secs(10))
+            g.active
+                .as_ref()
+                .is_some_and(|c| c.last.elapsed() > Duration::from_secs(10))
         };
         if stale {
             self.sc.cancel();
@@ -249,10 +287,14 @@ impl Service {
         g.next_id += 1;
         let cap = Capture {
             id,
-            owner: format!("{:016x}{:016x}", rand_u64(), rand_u64()),
+            owner: token_hex(16),
             last: Instant::now(),
         };
-        g.active = Some(Capture { id, owner: cap.owner.clone(), last: cap.last });
+        g.active = Some(Capture {
+            id,
+            owner: cap.owner.clone(),
+            last: cap.last,
+        });
         Ok(cap)
     }
 
@@ -268,8 +310,13 @@ impl Service {
     }
 
     pub fn finish(&self, id: u64, owner: &str) -> Result<String, &'static str> {
-        let valid = self.state.lock().unwrap()
-            .active.as_ref().is_some_and(|c| c.id == id && c.owner == owner);
+        let valid = self
+            .state
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .is_some_and(|c| c.id == id && c.owner == owner);
         if !valid {
             return Err("dictation-not-found");
         }
@@ -279,8 +326,13 @@ impl Service {
     }
 
     pub fn cancel(&self, id: u64, owner: &str) -> Result<(), &'static str> {
-        let valid = self.state.lock().unwrap()
-            .active.as_ref().is_some_and(|c| c.id == id && c.owner == owner);
+        let valid = self
+            .state
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .is_some_and(|c| c.id == id && c.owner == owner);
         if !valid {
             return Err("dictation-not-found");
         }
@@ -290,8 +342,12 @@ impl Service {
     }
 
     pub fn active_id(&self) -> Option<(u64, String)> {
-        self.state.lock().unwrap()
-            .active.as_ref().map(|c| (c.id, c.owner.clone()))
+        self.state
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .map(|c| (c.id, c.owner.clone()))
     }
 
     pub fn reap_loop(self: &Arc<Self>) {
@@ -302,11 +358,20 @@ impl Service {
     }
 }
 
-fn rand_u64() -> u64 {
-    use std::time::SystemTime;
-    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64).unwrap_or(0);
-    // mezclamos reloj + pid; el token viaja solo por localhost y no es criptográfico
-    // (para un token de sesión local basta con evitar colisiones accidentales).
-    nanos.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (std::process::id() as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+/// Token aleatorio desde /dev/urandom (16 bytes = 32 hex).
+fn token_hex(bytes: usize) -> String {
+    use std::io::Read;
+    let mut buf = vec![0u8; bytes];
+    if std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut buf))
+        .is_err()
+    {
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let mixed = n.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (std::process::id() as u64);
+        buf[..8].copy_from_slice(&mixed.to_le_bytes());
+    }
+    buf.iter().map(|b| format!("{b:02x}")).collect()
 }

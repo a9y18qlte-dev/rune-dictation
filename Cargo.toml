@@ -12,7 +12,7 @@ license = "MIT"
 
 [profile.release]
 opt-level = "z"     # optimiza tamaño, no velocidad: el cuello está en tinyasr
-lto = "thin"
+lto = true
 codegen-units = 1
 strip = true
 panic = "abort"

@@ -67,7 +67,9 @@ pub fn field_u64(json: &str, key: &str) -> Option<u64> {
 /// Busca una cabecera HTTP sin distinguir mayúsculas.
 pub fn header_val(headers: &str, name: &str) -> Option<String> {
     for line in headers.lines() {
-        let Some((k, v)) = line.split_once(':') else { continue };
+        let Some((k, v)) = line.split_once(':') else {
+            continue;
+        };
         if k.trim().eq_ignore_ascii_case(name) {
             return Some(v.trim().to_string());
         }
@@ -118,7 +120,9 @@ pub fn ensure_plugin_in_cli_json(text: &str, entry: &str) -> String {
             _ => {}
         }
     }
-    let Some(close) = close else { return text.to_string() };
+    let Some(close) = close else {
+        return text.to_string();
+    };
 
     // Partimos el contenido del array en elementos de profundidad 0.
     let inner = &text[open + 1..close];
@@ -164,7 +168,11 @@ pub fn ensure_plugin_in_cli_json(text: &str, entry: &str) -> String {
         .collect::<Vec<_>>()
         .join(",\n");
     let has_schema = text.contains("\"$schema\"");
-    let schema_line = if has_schema { "" } else { "  \"$schema\": \"https://opencode.ai/v2/cli.json\",\n" };
+    let schema_line = if has_schema {
+        ""
+    } else {
+        "  \"$schema\": \"https://opencode.ai/v2/cli.json\",\n"
+    };
     // Si el archivo tiene más claves además de plugins, mantenemos el prefijo hasta `"plugins"`.
     let prefix = if text[..kpos].trim().trim_end_matches('{').trim().is_empty() {
         "{\n".to_string()
@@ -172,5 +180,89 @@ pub fn ensure_plugin_in_cli_json(text: &str, entry: &str) -> String {
         text[..kpos].to_string()
     };
     let suffix = &text[close + 1..];
-    format!("{}{}  \"plugins\": [\n{}\n  ]\n{}", prefix, schema_line, body, suffix.trim_start())
+    format!(
+        "{}{}  \"plugins\": [\n{}\n  ]\n{}",
+        prefix,
+        schema_line,
+        body,
+        suffix.trim_start()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_special_chars() {
+        assert_eq!(
+            escape("hola \"mundo\"\n\\"),
+            "\"hola \\\"mundo\\\"\\n\\\\\""
+        );
+    }
+
+    #[test]
+    fn field_str_basic_and_escaped() {
+        assert_eq!(
+            field_str(r#"{"event":"partial","text":"hola \"luis\""}"#, "text").as_deref(),
+            Some("hola \"luis\"")
+        );
+        assert_eq!(
+            field_str(r#"{"event":"ready"}"#, "event").as_deref(),
+            Some("ready")
+        );
+        assert_eq!(field_str(r#"{"event":"ready"}"#, "missing"), None);
+    }
+
+    #[test]
+    fn field_u64_basic() {
+        assert_eq!(
+            field_u64(r#"{"port":41749,"apiVersion":"2"}"#, "port"),
+            Some(41749)
+        );
+    }
+
+    #[test]
+    fn header_val_skips_request_line_and_ignores_case() {
+        let head =
+            "GET /capabilities HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer abc123\r\n";
+        assert_eq!(
+            header_val(head, "authorization").as_deref(),
+            Some("Bearer abc123")
+        );
+        assert_eq!(header_val(head, "HOST").as_deref(), Some("127.0.0.1"));
+        assert_eq!(header_val(head, "x-missing"), None);
+    }
+
+    #[test]
+    fn cli_json_from_scratch() {
+        let out = ensure_plugin_in_cli_json("", "{\"package\":\"opencode-voicer\"}");
+        assert!(out.contains("\"plugins\""));
+        assert!(out.contains("opencode-voicer"));
+        assert!(out.contains("$schema"));
+    }
+
+    #[test]
+    fn cli_json_preserves_other_plugins_and_replaces_ours() {
+        let orig = r#"{
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "plugins": [
+    "otro-plugin",
+    {"package": "opencode-voicer", "options": {"language": "ru"}}
+  ]
+}"#;
+        let out = ensure_plugin_in_cli_json(
+            orig,
+            "{\"package\":\"opencode-voicer\",\"options\":{\"language\":\"es\"}}",
+        );
+        assert!(out.contains("otro-plugin"), "debe conservar otros plugins");
+        assert_eq!(
+            out.matches("opencode-voicer").count(),
+            1,
+            "no debe duplicar el nuestro"
+        );
+        assert!(out.contains("\"es\""));
+        // Debe seguir siendo JSON válido
+        assert!(out.contains("\"plugins\": ["));
+    }
 }

@@ -2,7 +2,7 @@
 
 **Dictado de voz local y muy ligero para el botón de micrófono de OpenCode (Rune) Desktop, escrito en Rust sin dependencias externas.**
 
-**514 KB de binario · ~3 MB de RAM en reposo · ~39 MB en disco total · sin ventana · sin nube · sin API keys · sin `sudo`.**
+**494 KB de binario · ~3 MB de RAM en reposo · ~39 MB en disco total · sin ventana · sin nube · sin API keys · sin `sudo`.**
 
 ```
 OpenCode (Rune) Desktop  ──(botón mic / atajo)──►  rune-dictation (Rust)  ──(JSON-lines)──►  sidecar Rust (tinyasr)
@@ -34,7 +34,7 @@ OpenCode (Rune) Desktop **ya trae un botón de micrófono** en el compositor de 
 
 La opción oficial es instalar [Hex](https://github.com/anomalyco/hex) completo: **151 MB** + modelos grandes, ventana, bandeja, historial, juntas, anotaciones... para dictar una frase con 6 GB de RAM es matar mosquitos con un cañón.
 
-La idea fue **hablar exactamente el mismo contrato local** con un servicio diminuto apoyado en **tinyasr** (Rust, 36 MB de modelo, ~50 MB de RAM al dictar) que ya venía con `opencode-voicer`. Rune Desktop cree que habla con Hex; en realidad habla con un binario Rust de 514 KB.
+La idea fue **hablar exactamente el mismo contrato local** con un servicio diminuto apoyado en **tinyasr** (Rust, 36 MB de modelo, ~50 MB de RAM al dictar) que ya venía con `opencode-voicer`. Rune Desktop cree que habla con Hex; en realidad habla con un binario Rust de 494 KB.
 
 ### Cómo se encontró la pieza
 
@@ -51,12 +51,13 @@ La primera versión del puente era Python (~28 KB de script, 21 MB de RAM solo p
 
 | | Python 3 | Rust (esta versión) |
 | --- | --- | --- |
-| Tamaño del puente | 28 KB + intérprete | **514 KB**, binario único |
+| Tamaño del puente | 28 KB + intérprete | **494 KB**, binario único |
 | RAM del puente en reposo | ~21 MB | **~2,9 MB** |
 | RAM total con sidecar en reposo | ~71 MB | **~6,4 MB** |
 | RAM al dictar (modelo cargado) | ~100 MB | **~55 MB** |
 | Dependencias | stdlib Python | ninguna (usa `curl`, `sha256sum`, `tar`, `gzip`, `setsid` del sistema) |
-| Compilación | — | **~5,6 s** con `cargo build --release -j 2` |
+| Compilación | — | **~5,8 s** con `cargo build --release -j 2` |
+| Formato / lint / tests | — | `cargo fmt --check`, `cargo clippy -- -D warnings`, **8 tests**, CI en GitHub Actions |
 
 **Decisiones de diseño:**
 - **Sin `tokio`/`axum`/`reqwest`:** el servidor es un `TcpListener` con un hilo por conexión y un parser HTTP mínimo; el tráfico es localhost, una petición a la vez y cuerpos <64 KB. Meter un runtime asíncrono habría sumado megabytes y minutos de compilación para cero beneficio.
@@ -100,10 +101,10 @@ Las rutas `/dictations/{id}/*` exigen además `x-hex-dictation-token` para que o
 Requisitos: Linux x86_64 con AVX2, `curl`, `tar`, `zstd` y un micrófono. **No necesita `sudo` ni compilar nada** (aunque si el release no descarga, `install.sh` compila desde fuente con `cargo --release -j 2`).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/v0.3.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/a9y18qlte-dev/rune-dictation/v0.4.0/install.sh | sh
 ```
 
-`install.sh` descarga el binario Rust `v0.3.0` verificando SHA-256 y tamaño, y le pasa `--install`. **El binario lo hace todo:**
+`install.sh` descarga el binario Rust `v0.4.0` verificando SHA-256 y tamaño, y le pasa `--install`. **El binario lo hace todo:**
 
 1. **Desinstala Hex completo** si estaba instalado (usa su uninstaller oficial).
 2. **Instala OpenCode (Rune) Desktop `0.0.0-dev-611`** si falta, verificando SHA-256 del `.tar.zst`.
@@ -115,6 +116,18 @@ En cada login, el autostart llama a `rune-dictation --start`: solo verifica que 
 
 Después **abrí o reiniciá OpenCode (Rune) Desktop** y usá el botón de micrófono del compositor. En la TUI, `/voice` también funciona.
 
+### Calidad del proyecto
+
+Para quien quiera revisar el código antes de confiar en el binario:
+
+```sh
+cargo fmt --check
+cargo clippy --release --all-targets -- -D warnings
+cargo test --release          # 8 tests unitarios
+cargo build --release -j 2    # LTO completo, strip, panic=abort → 494 KB
+```
+
+`.github/workflows/ci.yml` corre todo eso en cada push/PR y además falla si el binario supera 600 KB. Cada release publica el binario con su SHA-256 verificado por `install.sh`.
 ### Compilar a mano
 
 ```sh
@@ -129,6 +142,7 @@ rune-dictation --install
 rune-dictation --install   # setup completo (idempotente)
 rune-dictation --start     # asegura motor + arranca en segundo plano (autostart)
 rune-dictation --status    # dice si está corriendo y el PID
+rune-dictation --version   # versión del binario
 rune-dictation --doctor    # revisa binarios, modelos, autostart, endpoint y API
 rune-dictation --stop      # detiene el puente y su sidecar, borra el endpoint
 rune-dictation --uninstall          # desinstala (conserva modelos)
